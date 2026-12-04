@@ -436,6 +436,108 @@ def save_travelers_to_booking(contact, context: dict, params: dict) -> dict:
 
 # --- Departure time slots (WhatsApp booking flow) -------------------------
 
+# --- Choose a cruise (same list and prices as the website's "Choose Your Cruise" step) ---
+
+# A WhatsApp list holds at most 10 rows. Two always go to "Custom tour" and
+# "Main menu"; when the catalogue is longer than the rest, one more becomes
+# "More cruises" and the cruises are shown a page at a time.
+TOUR_LIST_MAX_ROWS = 10
+TOUR_LIST_FIXED_ROWS = 2
+
+
+def _tour_row_id(tour) -> str:
+    return f"tour_{tour.pk}"
+
+
+def _tour_price_text(price) -> str:
+    price = Decimal(str(price or 0))
+    return f"${price:,.0f}" if price == price.to_integral_value() else f"${price:,.2f}"
+
+
+def _shorten(text: str, limit: int) -> str:
+    text = ' '.join(str(text or '').split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1].rsplit(' ', 1)[0].rstrip(' ,(-·') or text[:limit - 1]
+    return cut + '…'
+
+
+def _tour_context(tour, today) -> dict:
+    """What booking_flow needs to know about the chosen cruise."""
+    from products_and_services.models import resolve_tour_price
+
+    price, _ = resolve_tour_price(tour, today)
+    return {
+        'tour_id': tour.pk,
+        'tour_name': tour.name.strip(),
+        'tour_base_price': str(tour.base_price),
+        'tour_duration_value': tour.duration_value,
+        'tour_duration_unit': tour.duration_unit,
+        'tour_duration_display': tour.get_duration_display_text(),
+        'tour_price_from': _tour_price_text(price),
+        'tour_description': _shorten(tour.description, 300),
+    }
+
+
+def _active_tours():
+    from products_and_services.models import Tour
+
+    return list(Tour.objects.filter(is_active=True).order_by('name'))
+
+
+def _tour_row(tour, today) -> dict:
+    tour_ctx = _tour_context(tour, today)
+    title = _shorten(tour_ctx['tour_name'], 24)
+    detail = [f"From {tour_ctx['tour_price_from']} pp", tour_ctx['tour_duration_display']]
+    if title != tour_ctx['tour_name']:
+        detail.insert(0, tour_ctx['tour_name'])  # the full name, since the title had to be cut
+    elif tour.location:
+        detail.append(tour.location.strip())
+    return {'id': _tour_row_id(tour), 'title': title, 'description': _shorten(' · '.join(detail), 72)}
+
+
+@register_flow_action('load_tour_options')
+def load_tour_options(contact, context: dict, params: dict) -> dict:
+    """
+    Builds the WhatsApp list of bookable cruises with today's price and
+    duration, like the website's cruise cards. Sets `tour_rows` (cruises),
+    `tour_extra_rows` (more / custom tour / main menu), `tour_page`,
+    `tour_pages` and `tours_available`.
+    """
+    tours = _active_tours()
+    room = TOUR_LIST_MAX_ROWS - TOUR_LIST_FIXED_ROWS
+    per_page = room if len(tours) <= room else room - 1
+    pages = max((len(tours) + per_page - 1) // per_page, 1)
+    try:
+        page = int(params.get('page') or 0) % pages
+    except (TypeError, ValueError):
+        page = 0
+
+    today = timezone.localdate()
+    rows = [_tour_row(t, today) for t in tours[page * per_page:(page + 1) * per_page]]
+    extra = []
+    if pages > 1:
+        last = page == pages - 1
+        extra.append({'id': 'more_tours', 'title': '↩️ Back to first' if last else '➡️ More cruises',
+                      'description': f'Page {page + 1} of {pages} · ' + ('see the first cruises again' if last else 'see the rest of our cruises')})
+    extra += [
+        {'id': 'custom_tour', 'title': '✨ Custom tour', 'description': 'Plan a private or tailor-made trip with our team'},
+        {'id': 'back_to_menu', 'title': '◀️ Main menu', 'description': 'Back to all options'},
+    ]
+    return {'tour_rows': rows, 'tour_extra_rows': extra, 'tour_page': page, 'tour_pages': pages,
+            'tours_available': bool(rows)}
+
+
+@register_flow_action('select_tour_option')
+def select_tour_option(contact, context: dict, params: dict) -> dict:
+    """Matches the list reply to an active tour and sets the booking_flow context for it."""
+    reply = str(params.get('reply_id') or '')
+    tour = next((t for t in _active_tours() if _tour_row_id(t) == reply), None)
+    if tour is None:
+        return {'tour_valid': False}
+    return {'tour_valid': True, **_tour_context(tour, timezone.localdate())}
+
+
 def _slot_row_id(slot) -> str:
     return f"slot_{slot.start_time.strftime('%H%M')}"
 

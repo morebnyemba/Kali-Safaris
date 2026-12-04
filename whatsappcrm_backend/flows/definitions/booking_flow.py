@@ -77,27 +77,31 @@ BOOKING_FLOW = {
             },
             "transitions": [{"to_step": "ask_number_of_travelers", "condition_config": {"type": "always_true"}}]
         },
-        # Step 2: Ask how many people are traveling
-        { # Combined asking for adults and children
+        # Step 2: How many people — one number, priced per person, the same as the
+        # website's "Number of People" field (children are not priced separately).
+        {
             "name": "ask_number_of_travelers",
             "type": "question",
             "config": {
                 "message_config": {
                     "message_type": "text",
-                    "text": {"body": "Great choice! You're booking the *{{ tour_name }}* tour.\n\nHow many adults (12+) will be traveling?"}
+                    "text": {"body": "Great choice! 🛥️ *{{ tour_name }}*{% if tour_duration_display %} · {{ tour_duration_display }}{% endif %}{% if tour_price_from %} · from {{ tour_price_from }} per person{% endif %}{% if tour_description %}\n\n{{ tour_description }}{% endif %}\n\nHow many people are coming (including children)?\n\nReply with a number, e.g. *2*."}
                 },
-                "reply_config": {"expected_type": "number", "save_to_variable": "num_adults", "validation_regex": "^[1-9][0-9]*$"},
-                "fallback_config": {"re_prompt_message_text": "Please enter a valid number for adults (e.g., 2)."}
+                "reply_config": {"expected_type": "number", "save_to_variable": "num_people", "validation_regex": "^[1-9][0-9]*$"},
+                "fallback_config": {"re_prompt_message_text": "Please reply with the number of people, e.g. *2*."}
             },
-            "transitions": [{"to_step": "ask_number_of_children", "condition_config": {"type": "always_true"}}]
+            "transitions": [{"to_step": "set_party_size", "condition_config": {"type": "always_true"}}]
         },
         {
-            "name": "ask_number_of_children",
-            "type": "question",
+            # Everyone counts as one guest at the per-person price; each traveler's
+            # age (asked with their details) marks them adult or child.
+            "name": "set_party_size",
+            "type": "action",
             "config": {
-                "message_config": {"message_type": "text", "text": {"body": "And how many children (under 12) will be traveling?"}},
-                "reply_config": {"expected_type": "number", "save_to_variable": "num_children", "validation_regex": "^[0-9]+$"},
-                "fallback_config": {"re_prompt_message_text": "Please enter a valid number for children (e.g., 0, 1)."}
+                "actions_to_run": [
+                    {"action_type": "set_context_variable", "variable_name": "num_adults", "value_template": "{{ num_people|int }}"},
+                    {"action_type": "set_context_variable", "variable_name": "num_children", "value_template": 0}
+                ]
             },
             "transitions": [{"to_step": "query_date_picker_whatsapp_flow", "condition_config": {"type": "always_true"}}]
         },
@@ -133,9 +137,9 @@ BOOKING_FLOW = {
                     "message_type": "interactive",
                     "interactive": {
                         "type": "flow",
-                        "header": {"type": "text", "text": "Select Start Date"},
-                        "body": {"text": "Please select your desired start date for the tour. The tour duration is {{ tour_duration_days }} day(s)."},
-                        "footer": {"text": "Click the button to open the date picker."},
+                        "header": {"type": "text", "text": "Pick your date"},
+                        "body": {"text": "Which day would you like to go on the *{{ tour_name }}*?"},
+                        "footer": {"text": "Step 2 of 3 · Your details"},
                         "action": {
                             "name": "flow",
                             "parameters": {
@@ -173,7 +177,7 @@ BOOKING_FLOW = {
             "config": {
                 "message_config": {
                     "message_type": "text",
-                    "text": {"body": "Please enter your preferred start date for the tour (e.g., 2025-12-25 or December 25, 2025). The tour duration is {{ tour_duration_days }} day(s)."}
+                    "text": {"body": "Which day would you like to go on the *{{ tour_name }}*?\n\nReply with a date, e.g. *2026-12-25* or *25 December 2026*."}
                 },
                 "reply_config": {"expected_type": "text", "save_to_variable": "start_date_text"}
             },
@@ -199,7 +203,9 @@ BOOKING_FLOW = {
                     {"action_type": "set_context_variable", "variable_name": "end_date", "value_template": "{{ (date_selection_response['selected_date'] | parse_date + timedelta(days=tour_duration_days|int - 1)) | strftime('%Y-%m-%d') }}"}
                 ]
             },
-            "transitions": [{"to_step": "confirm_selected_dates", "condition_config": {"type": "always_true"}}]
+            # A date from the picker is exact: go straight on to departure times, as the
+            # website does. Only a typed date (fallback) is read back for confirmation.
+            "transitions": [{"to_step": "load_departure_slots", "condition_config": {"type": "always_true"}}]
         },
         {
             "name": "confirm_selected_dates",
@@ -210,7 +216,7 @@ BOOKING_FLOW = {
                     "interactive": {
                         "type": "button",
                         "body": {
-                            "text": "You have selected the following dates:\n\n*Start Date:* {{ start_date }}\n*End Date:* {{ end_date }}\n*Duration:* {{ tour_duration_days }} day(s)\n\nAre these dates correct?"
+                            "text": "You picked *{{ start_date }}*{% if (tour_duration_days|int) > 1 %} to *{{ end_date }}*{% endif %} for the *{{ tour_name }}*.\n\nIs that right?"
                         },
                         "action": {
                             "buttons": [
@@ -225,7 +231,7 @@ BOOKING_FLOW = {
                                     "type": "reply",
                                     "reply": {
                                         "id": "edit_dates",
-                                        "title": "Edit Dates"
+                                        "title": "Change date"
                                     }
                                 }
                             ]
@@ -617,7 +623,7 @@ BOOKING_FLOW = {
             "config": {
                 "message_config": {
                     "message_type": "text",
-                    "text": {"body": "Let's get the details for {% if (traveler_index|int) <= (num_adults|int) %}Adult {{ traveler_index|int }} of {{ num_adults|int }}{% else %}Child {{ (traveler_index|int) - (num_adults|int) }} of {{ num_children|int }}{% endif %}.\n\nWhat is their full name?"}
+                    "text": {"body": "Let's get the details for traveler {{ traveler_index|int }} of {{ num_travelers|int }}.\n\nWhat is their full name?"}
                 },
                 "reply_config": {"expected_type": "text", "save_to_variable": "current_traveler_name"},
                 "fallback_config": {"action": "re_prompt", "max_retries": 2, "re_prompt_message_text": "Please enter a valid name."}
@@ -756,7 +762,7 @@ BOOKING_FLOW = {
                     {
                         "action_type": "set_context_variable",
                         "variable_name": "travelers_details",
-                        "value_template": "{{ (travelers_details if travelers_details is sequence and travelers_details is not string else []) + [{'name': (current_traveler_name or '')|string|trim, 'age': (current_traveler_age if current_traveler_age is not none else '')|string|trim, 'nationality': (current_traveler_nationality or '')|string|trim, 'medical': (current_traveler_medical or '')|string|trim, 'gender': (current_traveler_gender or '')|string|trim, 'id_number': (current_traveler_id_number or '')|string|trim, 'id_document': (current_traveler_id_document or ''),'type': ('adult' if (traveler_index|int) <= (num_adults|int) else 'child')}] }}"
+                        "value_template": "{{ (travelers_details if travelers_details is sequence and travelers_details is not string else []) + [{'name': (current_traveler_name or '')|string|trim, 'age': (current_traveler_age if current_traveler_age is not none else '')|string|trim, 'nationality': (current_traveler_nationality or '')|string|trim, 'medical': (current_traveler_medical or '')|string|trim, 'gender': (current_traveler_gender or '')|string|trim, 'id_number': (current_traveler_id_number or '')|string|trim, 'id_document': (current_traveler_id_document or ''),'type': ('child' if (current_traveler_age|string|trim).isdigit() and (current_traveler_age|int) < 12 else 'adult')}] }}"
                     },
                     {
                         "action_type": "set_context_variable",
@@ -865,7 +871,7 @@ BOOKING_FLOW = {
                     "interactive": {
                         "type": "button",
                         "body": {
-                            "text": "Please review your booking details:\n\n*Tour:* {{ tour_name }}\n*Dates:* {{ start_date }} to {{ end_date }}\n{% if departure_display %}*Departure:* {{ departure_display }}\n{% endif %}*Guests:* {{ num_adults }} Adult(s), {{ num_children }} Child(ren)\n\n*Pricing:*\n- Price per Adult: ${{ '%.2f'|format((price_per_adult or tour_details.0.base_price)|float) }}\n- Price per Child: ${{ '%.2f'|format(((price_per_child or price_per_adult or tour_details.0.base_price))|float) }}\n- Subtotal Adults: ${{ '%.2f'|format(((price_per_adult or tour_details.0.base_price)|float * (num_adults|int))) }}\n- Subtotal Children: ${{ '%.2f'|format((((price_per_child or price_per_adult or tour_details.0.base_price)|float) * (num_children|int))) }}\n\n*Travelers:*\n{% set valid_travelers = travelers_details | selectattr('name', 'defined') | selectattr('name') | list %}{% for t in valid_travelers[:10] %}\n- {{ t.name }} (Age: {{ t.age }}){% endfor %}{% if valid_travelers|length > 10 %}\n... and {{ valid_travelers|length - 10 }} more traveler(s){% endif %}\n\n*Email:* {{ inquiry_email }}\n*Total Cost:* *${{ '%.2f'|format(total_cost|float) }}*\n\nIs everything correct?"
+                            "text": "Please review your booking details:\n\n*Tour:* {{ tour_name }}\n*Date:* {{ start_date }}{% if (tour_duration_days|int) > 1 %} to {{ end_date }}{% endif %}\n{% if departure_display %}*Departure:* {{ departure_display }}\n{% endif %}*People:* {{ (num_adults|int) + (num_children|int) }} × ${{ '%.2f'|format((price_per_adult or tour_details.0.base_price)|float) }} per person\n\n*Travelers:*\n{% set valid_travelers = travelers_details | selectattr('name', 'defined') | selectattr('name') | list %}{% for t in valid_travelers[:10] %}\n- {{ t.name }} (Age: {{ t.age }}){% endfor %}{% if valid_travelers|length > 10 %}\n... and {{ valid_travelers|length - 10 }} more traveler(s){% endif %}\n\n*Email:* {{ inquiry_email }}\n*Total Cost:* *${{ '%.2f'|format(total_cost|float) }}*\n\nIs everything correct?"
                         },
                         "action": {
                             "buttons": [
