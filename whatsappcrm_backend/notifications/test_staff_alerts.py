@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from django.core import mail
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from conversations.models import Contact
@@ -185,3 +185,19 @@ class BookingStatementTests(TestCase):
         self.assertIn('/manage/', statement.body)
         self.assertIn('Queued 0', self.run_cmd())          # deploying again sends nothing
         self.assertEqual(len(mail.outbox), 1)
+
+
+class StaffAlertDefaultAddressTests(SimpleTestCase):
+    def test_default_goes_to_the_reservation_mailbox(self):
+        """Without STAFF_ALERT_EMAILS, alerts go to reservation@ (the mailbox mailcow is set up with), not a typo."""
+        import re
+        from pathlib import Path
+
+        from django.conf import settings as dj_settings
+
+        source = (Path(dj_settings.BASE_DIR) / 'whatsappcrm_backend' / 'settings.py').read_text()
+        default = re.search(r"os\.getenv\('STAFF_ALERT_EMAILS', '([^']+)'\)", source).group(1)
+        self.assertEqual(default, 'reservation@kalaisafaris.com')
+        guide = (Path(dj_settings.BASE_DIR).parent / 'deploy' / 'mailcow' / 'README.md')
+        if guide.exists():
+            self.assertIn('`reservation@`', guide.read_text())
