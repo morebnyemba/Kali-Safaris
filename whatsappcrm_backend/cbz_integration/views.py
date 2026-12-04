@@ -38,7 +38,8 @@ from customer_data.traveler_validation import validate_traveler_list
 from conversations.models import Contact
 from products_and_services.departures import full_message, has_room, open_slots, parse_time, seats_left
 from products_and_services.models import TourTimeSlot
-from products_and_services.models import Tour, resolve_tour_price
+from products_and_services.models import Tour
+from products_and_services.pricing import quote
 from .models import CBZConfig, CBZTransaction
 from .services import IVeriClient, IVeriCertificateClient, build_certificate_client_from_settings
 from .constants import RESULT_CODE_SUCCESS, STATUS_APPROVED, IVERI_STATUS_MAP, IVERI_RETRIABLE_CODES
@@ -593,14 +594,27 @@ def _resolve_or_create_booking(payload: Dict[str, Any], client_amount: Decimal) 
     tour = Tour.objects.filter(name__iexact=str(tour_name).strip(), is_active=True).first()
     if not tour:
         raise PricingError(f"Unknown or inactive tour: {tour_name}")
+    if tour.refuses_party(adults):
+        raise PricingError(
+            f"{tour.name} needs at least {tour.min_pax} people per booking — you entered {adults}. "
+            "Please add travelers or choose another cruise."
+        )
 
     slot = _validate_departure(tour, start_date, details.get('selected_time') or payload.get('selected_time'))
 
-    # Priced the same way the public tour listing prices it (today's date,
-    # not the future trip date) — so this matches whatever price the
-    # customer actually saw on the booking screen.
-    price_per_adult, _price_per_child = resolve_tour_price(tour, date.today())
-    full_price = (price_per_adult * adults).quantize(Decimal('0.01'))
+    # A booking must never exist without complete details for every paid
+    # seat: reject before any payment is initiated. The message is shown to
+    # the customer as-is. Validated first because the price depends on ages.
+    travelers_payload = details.get('travelers') if isinstance(details.get('travelers'), list) else []
+    travelers, traveler_error = validate_traveler_list(travelers_payload, adults)
+    if traveler_error:
+        raise PricingError(traveler_error)
+
+    # Same price as WhatsApp (products_and_services.pricing): the seasonal price
+    # covering the cruise date, its child price for under-12s, and the cruise's
+    # minimum charge. The booking form fetches this quote for the chosen date.
+    booking_quote = quote(tour, start_date, travelers)
+    full_price = booking_quote.total
 
     # Pay in full, or (trips far enough ahead) a deposit now and the rest in instalments.
     from customer_data.payment_plan import (
@@ -620,14 +634,6 @@ def _resolve_or_create_booking(payload: Dict[str, Any], client_amount: Decimal) 
             f"You were quoted ${client_amount}. Please refresh and try again."
         )
     details = {**details, 'payment_plan': plan}  # stored server-validated, never as the client sent it
-
-    # A booking must never exist without complete details for every paid
-    # seat: reject before any payment is initiated. The message is shown to
-    # the customer as-is.
-    travelers_payload = details.get('travelers') if isinstance(details.get('travelers'), list) else []
-    travelers, traveler_error = validate_traveler_list(travelers_payload, adults)
-    if traveler_error:
-        raise PricingError(traveler_error)
 
     # Everything below is record-keeping around a booking we've already priced
     # and validated. Booking + travelers are written atomically, so a failure
@@ -669,8 +675,8 @@ def _resolve_or_create_booking(payload: Dict[str, Any], client_amount: Decimal) 
                 start_time=slot.start_time if slot else None,
                 end_time=slot.end_time if slot else None,
                 end_date=start_date,
-                number_of_adults=adults,
-                number_of_children=0,
+                number_of_adults=booking_quote.adults,
+                number_of_children=booking_quote.children,
                 total_amount=full_price,
                 payment_status=Booking.PaymentStatus.PENDING,
                 source=Booking.BookingSource.MANUAL_ENTRY,

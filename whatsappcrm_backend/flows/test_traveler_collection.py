@@ -35,7 +35,8 @@ class TravelerLoopTemplateTests(TestCase):
 
     def test_text_path_collects_all_travelers_with_correct_labels(self):
         # Text fallback path never sets current_traveler_id_document; that must
-        # not corrupt the list, and adult/child labels must follow the index.
+        # not corrupt the list; prompts number every traveler and the adult/child
+        # type follows each traveler's age (under 12 is a child).
         ctx = {'travelers_details': [], 'num_adults': 2, 'num_children': 1}
         self._run_actions('initialize_traveler_loop', ctx)
 
@@ -50,9 +51,9 @@ class TravelerLoopTemplateTests(TestCase):
             )
             self._run_actions('add_traveler_to_list', ctx)
 
-        self.assertIn('Adult 1 of 2', prompts[0])
-        self.assertIn('Adult 2 of 2', prompts[1])
-        self.assertIn('Child 1 of 1', prompts[2])
+        self.assertIn('traveler 1 of 3', prompts[0])
+        self.assertIn('traveler 2 of 3', prompts[1])
+        self.assertIn('traveler 3 of 3', prompts[2])
 
         travelers = ctx['travelers_details']
         self.assertIsInstance(travelers, list)

@@ -24,6 +24,10 @@ export interface Tour {
   duration_unit: string;
   duration_days: number;
   duration_display: string;
+  /** Smallest group that can book this cruise (minimum pax); 1 = no minimum. */
+  min_pax?: number;
+  /** Below the minimum: 'refuse' the booking, or 'charge' smaller groups for min_pax people. */
+  min_pax_rule?: 'refuse' | 'charge';
   image_url: string | null;
   /** Admin-defined departures to choose from; empty when the trip has no fixed time. */
   time_slots: TimeSlot[];

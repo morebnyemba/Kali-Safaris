@@ -1,6 +1,7 @@
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.urls import reverse
 
 class Tour(models.Model):
@@ -22,6 +23,10 @@ class Tour(models.Model):
         CITY = 'city', _('City Tour')
         CUSTOM = 'custom', _('Custom Package')
     
+    class MinPaxRule(models.TextChoices):
+        REFUSE = 'refuse', _('Refuse smaller groups')
+        CHARGE = 'charge', _('Smaller groups pay for the minimum')
+
     class DurationUnit(models.TextChoices):
         HOURS = 'hours', _('Hours')
         DAYS = 'days', _('Days')
@@ -60,6 +65,20 @@ class Tour(models.Model):
     
     location = models.CharField(_("Location / Region"), max_length=255, blank=True)
     image = models.ImageField(_("Tour Image"), upload_to='tours/', blank=True, null=True, help_text=_("A representative image for the tour."))
+    min_pax = models.PositiveIntegerField(
+        _("Minimum people"),
+        default=1,
+        validators=[MinValueValidator(1)],
+        help_text=_("Minimum pax / heads for this cruise. 1 = no minimum."),
+    )
+    min_pax_rule = models.CharField(
+        _("Below the minimum"),
+        max_length=10,
+        choices=MinPaxRule.choices,
+        default=MinPaxRule.REFUSE,
+        help_text=_("What happens when a smaller group books: refuse the booking, or let them book and charge "
+                    "for the minimum number of people (e.g. 2 people pay for 4)."),
+    )
     is_active = models.BooleanField(_("Is Active"), default=True, help_text=_("Is this tour currently available for booking?"))
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -68,6 +87,16 @@ class Tour(models.Model):
     def __str__(self):
         return self.name
     
+    def refuses_party(self, people: int) -> bool:
+        """True when this group is below the minimum and the cruise refuses smaller groups."""
+        return self.min_pax_rule == self.MinPaxRule.REFUSE and people < self.min_pax
+
+    def charged_pax(self, people: int) -> int:
+        """How many people the booking is priced for: the minimum, when smaller groups pay for it."""
+        if self.min_pax_rule == self.MinPaxRule.CHARGE:
+            return max(people, self.min_pax)
+        return people
+
     def get_duration_display_text(self):
         """Returns a human-readable duration string."""
         value = self.duration_value
@@ -216,6 +245,20 @@ class SeasonalTourPrice(models.Model):
         verbose_name_plural = _("Seasonal Tour Prices")
 
 
+def seasonal_price_for(tour: Tour, on_date):
+    """The active SeasonalTourPrice (with an adult price) covering `on_date`, latest-starting first, or None."""
+    return (
+        tour.seasonal_prices.filter(
+            start_date__lte=on_date,
+            end_date__gte=on_date,
+            is_active=True,
+            price_per_adult__isnull=False,
+        )
+        .order_by('-start_date')
+        .first()
+    )
+
+
 def resolve_tour_price(tour: Tour, on_date):
     """
     Single source of truth for what a tour costs on a given date: the active
@@ -226,16 +269,8 @@ def resolve_tour_price(tour: Tour, on_date):
 
     Returns (price_per_adult, price_per_child_or_none).
     """
-    seasonal = (
-        tour.seasonal_prices.filter(
-            start_date__lte=on_date,
-            end_date__gte=on_date,
-            is_active=True,
-        )
-        .order_by('-start_date')
-        .first()
-    )
-    if seasonal and seasonal.price_per_adult is not None:
+    seasonal = seasonal_price_for(tour, on_date)
+    if seasonal is not None:
         return seasonal.price_per_adult, seasonal.price_per_child
     return tour.base_price, None
 

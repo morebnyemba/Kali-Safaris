@@ -25,8 +25,8 @@ MAIN_MENU_FLOW = {
                                 {
                                     "title": "🎯 Bookings & Tours",
                                     "rows": [
-                                        {"id": "view_tours", "title": "🌍 View Available Tours", "description": "Browse all our upcoming and featured tours"},
-                                        {"id": "book_tour", "title": "🦁 Book a Tour", "description": "Start a new safari or custom tour booking (~5 min)"},
+                                        {"id": "book_tour", "title": "🛥️ Book a Cruise", "description": "See every cruise and its price, then book (~3 min)"},
+                                        {"id": "custom_tour", "title": "✨ Custom Tour", "description": "Plan a private or tailor-made trip with our team"},
                                         {"id": "special_offers", "title": "🎉 Special Offers", "description": "Check out our latest deals and discounts"}
                                     ]
                                 },
@@ -53,8 +53,11 @@ MAIN_MENU_FLOW = {
                 "reply_config": {"expected_type": "interactive_id", "save_to_variable": "menu_choice"}
             },
             "transitions": [
-                {"to_step": "switch_to_booking_flow", "priority": 0, "condition_config": {"type": "interactive_reply_id_equals", "value": "book_tour"}},
+                # "Book a Cruise" opens the cruise list, like the website's Book button; "view_tours" is
+                # the old id for the same list, kept for menus already sent.
+                {"to_step": "switch_to_view_tours_flow", "priority": 0, "condition_config": {"type": "interactive_reply_id_equals", "value": "book_tour"}},
                 {"to_step": "switch_to_view_tours_flow", "priority": 1, "condition_config": {"type": "interactive_reply_id_equals", "value": "view_tours"}},
+                {"to_step": "switch_to_custom_tour_flow", "priority": 1, "condition_config": {"type": "interactive_reply_id_equals", "value": "custom_tour"}},
                 {"to_step": "switch_to_special_offers_flow", "priority": 2, "condition_config": {"type": "interactive_reply_id_equals", "value": "special_offers"}},
                 {"to_step": "switch_to_my_bookings_flow", "priority": 3, "condition_config": {"type": "interactive_reply_id_equals", "value": "my_bookings"}},
                 {"to_step": "switch_to_pay_balance_flow", "priority": 3, "condition_config": {"type": "interactive_reply_id_equals", "value": "pay_balance"}},
@@ -129,7 +132,7 @@ MAIN_MENU_FLOW = {
             "transitions": [{"to_step": "show_payment_options", "condition_config": {"type": "always_true"}}]
         },
         {
-            "name": "switch_to_booking_flow",
+            "name": "switch_to_custom_tour_flow",
             "type": "switch_flow",
             "config": {"target_flow_name": "custom_tour_confirmation_flow", "initial_context_template": {"source_flow": "main_menu"}},
             "transitions": []
