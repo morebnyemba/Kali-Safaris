@@ -29,6 +29,8 @@ interface BookingModalProps {
   tourId?: number;
   /** Smallest group this cruise takes (minimum pax); the server refuses smaller bookings too. */
   minPax?: number;
+  /** 'refuse' smaller groups, or 'charge' them for minPax people (the server prices it the same way). */
+  minPaxRule?: 'refuse' | 'charge';
   /** "HH:MM" slot to preselect (e.g. a cruise page's "Book the premium sunrise cruise"). */
   initialDeparture?: string;
   initialPaymentMode?: PaymentMode;
@@ -229,6 +231,7 @@ export default function BookingModal({
   timeSlots,
   tourId,
   minPax: minPaxProp,
+  minPaxRule = 'refuse',
   initialDeparture,
   initialPaymentMode,
   initialBookingReference,
@@ -263,7 +266,8 @@ export default function BookingModal({
     };
   }, [tourId, selectedDate, hasTimeSlots]);
   const minPax = Math.max(Math.floor(Number(minPaxProp) || 1), 1);
-  const [numberOfPeople, setNumberOfPeople] = useState(String(minPax));
+  const chargesMinimum = minPaxRule === 'charge' && minPax > 1;
+  const [numberOfPeople, setNumberOfPeople] = useState(String(chargesMinimum ? 1 : minPax));
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('ecocash');
   const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>('full');
   const [ecocash, setEcocash] = useState<EcoCashPaymentState>({ msisdn: '' });
@@ -648,7 +652,9 @@ export default function BookingModal({
     });
   }, [hasExistingBooking, isOpen, numberOfPeople]);
 
-  const totalAmount = fixedAmountUsd ?? (Number(numberOfPeople || '1') * amountUsd);
+  // Smaller groups on a "charge the minimum" cruise pay for minPax people.
+  const pricedPeople = Math.max(Number(numberOfPeople || '1') || 1, chargesMinimum ? minPax : 1);
+  const totalAmount = fixedAmountUsd ?? (pricedPeople * amountUsd);
 
   // Departures that have already left today can't be booked (the server
   // enforces the same rule in Victoria Falls time).
@@ -696,7 +702,7 @@ export default function BookingModal({
     if (!Number.isFinite(people) || people < 1) {
       return 'Enter a valid number of travelers.';
     }
-    if (people < minPax) {
+    if (!chargesMinimum && people < minPax) {
       return `${cruiseType} needs at least ${minPax} people per booking — please add travelers or choose another cruise.`;
     }
     if (!traveler.fullName.trim()) {
@@ -1601,11 +1607,15 @@ export default function BookingModal({
                           id="people"
                           value={numberOfPeople}
                           onChange={(e) => setNumberOfPeople(e.target.value)}
-                          min={minPax}
+                          min={chargesMinimum ? 1 : minPax}
                           className={inputBase}
                         />
                         {minPax > 1 && (
-                          <p className="mt-1 text-xs text-gray-500">Minimum {minPax} people for this cruise.</p>
+                          <p className="mt-1 text-xs text-gray-500">
+                            {chargesMinimum
+                              ? `Priced for at least ${minPax} people — smaller groups pay for ${minPax}.`
+                              : `Minimum ${minPax} people for this cruise.`}
+                          </p>
                         )}
                       </div>
                     </div>
@@ -1883,6 +1893,12 @@ export default function BookingModal({
                   <span className="text-sm font-medium text-gray-700">{checkoutStep === 'payment' ? (effectivePlan === 'deposit' ? 'Deposit to pay now' : 'Amount to pay') : 'Estimated total'}</span>
                   <span className="text-xl font-black tabular-nums text-gray-900">USD {(checkoutStep === 'payment' ? chargeAmount : totalAmount).toFixed(2)}</span>
                 </div>
+
+                {!hasExistingBooking && chargesMinimum && Number(numberOfPeople || '1') < minPax && (
+                  <p className="-mt-2 text-sm text-gray-600">
+                    Includes the minimum charge: this cruise is priced for at least {minPax} people.
+                  </p>
+                )}
 
                 {checkoutStep === 'details' && canPayInInstalments && (
                   <p className="-mt-2 text-sm text-emerald-700">

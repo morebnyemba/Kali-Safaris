@@ -55,7 +55,7 @@ BOOKING_FLOW = {
                     "filters_template": {
                         "id": "{{ tour_id }}"
                     },
-                    "fields_to_return": ["duration_days", "name", "base_price", "min_pax"],
+                    "fields_to_return": ["duration_days", "name", "base_price", "min_pax", "min_pax_rule"],
                     "limit": 1
                 }, {
                     "action_type": "set_context_variable", "variable_name": "departure_repick", "value_template": "False"
@@ -74,7 +74,9 @@ BOOKING_FLOW = {
                 "actions_to_run": [
                     {"action_type": "set_context_variable", "variable_name": "tour_duration_days", "value_template": "{{ tour_details.0.duration_days }}"},
                     # Smallest group this cruise takes (Tour.min_pax), read from the tour itself.
-                    {"action_type": "set_context_variable", "variable_name": "tour_min_pax", "value_template": "{{ tour_details.0.min_pax or 1 }}"}
+                    {"action_type": "set_context_variable", "variable_name": "tour_min_pax", "value_template": "{{ tour_details.0.min_pax or 1 }}"},
+                    # 'refuse': smaller groups can't book; 'charge': they pay for the minimum.
+                    {"action_type": "set_context_variable", "variable_name": "tour_min_pax_rule", "value_template": "{{ tour_details.0.min_pax_rule or 'refuse' }}"}
                 ]
             },
             "transitions": [{"to_step": "ask_number_of_travelers", "condition_config": {"type": "always_true"}}]
@@ -87,7 +89,7 @@ BOOKING_FLOW = {
             "config": {
                 "message_config": {
                     "message_type": "text",
-                    "text": {"body": "Great choice! 🛥️ *{{ tour_name }}*{% if tour_duration_display %} · {{ tour_duration_display }}{% endif %}{% if tour_price_from %} · from {{ tour_price_from }} per person{% endif %}{% if tour_description %}\n\n{{ tour_description }}{% endif %}\n\nHow many people are coming (including children)?{% if (tour_min_pax|default(1)|int) > 1 %} This cruise takes groups of *{{ tour_min_pax|int }} or more*.{% endif %}\n\nReply with a number, e.g. *{{ [tour_min_pax|default(1)|int, 2]|max }}*."}
+                    "text": {"body": "Great choice! 🛥️ *{{ tour_name }}*{% if tour_duration_display %} · {{ tour_duration_display }}{% endif %}{% if tour_price_from %} · from {{ tour_price_from }} per person{% endif %}{% if tour_description %}\n\n{{ tour_description }}{% endif %}\n\nHow many people are coming (including children)?{% if (tour_min_pax|default(1)|int) > 1 %}{% if tour_min_pax_rule == 'charge' %} Groups smaller than *{{ tour_min_pax|int }}* pay for {{ tour_min_pax|int }} people.{% else %} This cruise takes groups of *{{ tour_min_pax|int }} or more*.{% endif %}{% endif %}\n\nReply with a number, e.g. *{{ ([tour_min_pax|default(1)|int, 2]|max) if tour_min_pax_rule != 'charge' else 2 }}*."}
                 },
                 "reply_config": {"expected_type": "number", "save_to_variable": "num_people", "validation_regex": "^[1-9][0-9]*$"},
                 "fallback_config": {"re_prompt_message_text": "Please reply with the number of people, e.g. *2*."}
@@ -106,7 +108,7 @@ BOOKING_FLOW = {
                 ]
             },
             "transitions": [
-                {"to_step": "ask_party_below_minimum", "priority": 1, "condition_config": {"type": "variable_less_than", "variable_name": "num_people", "value_template": "{{ tour_min_pax|default(1) }}"}},
+                {"to_step": "ask_party_below_minimum", "priority": 1, "condition_config": {"type": "variable_less_than", "variable_name": "num_people", "value_template": "{{ 1 if tour_min_pax_rule == 'charge' else tour_min_pax|default(1) }}"}},
                 {"to_step": "query_date_picker_whatsapp_flow", "priority": 2, "condition_config": {"type": "always_true"}}
             ]
         },
@@ -893,7 +895,7 @@ BOOKING_FLOW = {
                     "interactive": {
                         "type": "button",
                         "body": {
-                            "text": "Please review your booking details:\n\n*Tour:* {{ tour_name }}\n*Date:* {{ start_date }}{% if (tour_duration_days|int) > 1 %} to {{ end_date }}{% endif %}\n{% if departure_display %}*Departure:* {{ departure_display }}\n{% endif %}{% set adult_pp = (price_per_adult or tour_details.0.base_price)|float %}{% set child_pp = (price_per_child or price_per_adult or tour_details.0.base_price)|float %}{% if (num_children|int) > 0 and child_pp != adult_pp %}*Adults:* {{ num_adults|int }} × ${{ '%.2f'|format(adult_pp) }}\n*Children (under 12):* {{ num_children|int }} × ${{ '%.2f'|format(child_pp) }}\n{% else %}*People:* {{ (num_adults|int) + (num_children|int) }} × ${{ '%.2f'|format(adult_pp) }} per person\n{% endif %}{% if price_is_seasonal %}_Seasonal price for {{ start_date }}._\n{% endif %}\n*Travelers:*\n{% set valid_travelers = travelers_details | selectattr('name', 'defined') | selectattr('name') | list %}{% for t in valid_travelers[:10] %}\n- {{ t.name }} (Age: {{ t.age }}){% endfor %}{% if valid_travelers|length > 10 %}\n... and {{ valid_travelers|length - 10 }} more traveler(s){% endif %}\n\n*Email:* {{ inquiry_email }}\n*Total Cost:* *${{ '%.2f'|format(total_cost|float) }}*\n\nIs everything correct?"
+                            "text": "Please review your booking details:\n\n*Tour:* {{ tour_name }}\n*Date:* {{ start_date }}{% if (tour_duration_days|int) > 1 %} to {{ end_date }}{% endif %}\n{% if departure_display %}*Departure:* {{ departure_display }}\n{% endif %}{% set adult_pp = (price_per_adult or tour_details.0.base_price)|float %}{% set child_pp = (price_per_child or price_per_adult or tour_details.0.base_price)|float %}{% if (num_children|int) > 0 and child_pp != adult_pp %}*Adults:* {{ num_adults|int }} × ${{ '%.2f'|format(adult_pp) }}\n*Children (under 12):* {{ num_children|int }} × ${{ '%.2f'|format(child_pp) }}\n{% else %}*People:* {{ (num_adults|int) + (num_children|int) }} × ${{ '%.2f'|format(adult_pp) }} per person\n{% endif %}{% if (min_pax_topup|default(0)|int) > 0 %}*Minimum charge:* this cruise is priced for at least {{ charged_pax|int }} people (+{{ min_pax_topup|int }} × ${{ '%.2f'|format(adult_pp) }})\n{% endif %}{% if price_is_seasonal %}_Seasonal price for {{ start_date }}._\n{% endif %}\n*Travelers:*\n{% set valid_travelers = travelers_details | selectattr('name', 'defined') | selectattr('name') | list %}{% for t in valid_travelers[:10] %}\n- {{ t.name }} (Age: {{ t.age }}){% endfor %}{% if valid_travelers|length > 10 %}\n... and {{ valid_travelers|length - 10 }} more traveler(s){% endif %}\n\n*Email:* {{ inquiry_email }}\n*Total Cost:* *${{ '%.2f'|format(total_cost|float) }}*\n\nIs everything correct?"
                         },
                         "action": {
                             "buttons": [

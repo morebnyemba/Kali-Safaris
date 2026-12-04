@@ -283,7 +283,7 @@ function BookingPageContent() {
                           )}
                           {(tour.min_pax ?? 1) > 1 && (
                             <span className="inline-flex items-center gap-1 text-gray-500 font-normal">
-                              <FaUsers size={11} /> Min. {tour.min_pax} people
+                              <FaUsers size={11} /> {tour.min_pax_rule === 'charge' ? `Priced for min. ${tour.min_pax}` : `Min. ${tour.min_pax} people`}
                             </span>
                           )}
                         </p>
@@ -379,6 +379,7 @@ function BookingPageContent() {
             tourId={tours.find((t) => t.name.toLowerCase() === selectedCruise.toLowerCase())?.id}
             timeSlots={tours.find((t) => t.name.toLowerCase() === selectedCruise.toLowerCase())?.time_slots}
             minPax={tours.find((t) => t.name.toLowerCase() === selectedCruise.toLowerCase())?.min_pax}
+            minPaxRule={tours.find((t) => t.name.toLowerCase() === selectedCruise.toLowerCase())?.min_pax_rule}
             initialPaymentMode={queryPaymentMode === 'card' || queryPaymentMode === 'ecocash' || queryPaymentMode === 'omari' ? queryPaymentMode : undefined}
             initialBookingReference={queryBookingReference || undefined}
             // Only an existing booking's URL amount is trustworthy (the backend

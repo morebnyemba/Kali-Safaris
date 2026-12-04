@@ -16,10 +16,10 @@ class TourAdmin(admin.ModelAdmin):
     """
     Admin interface for the Tour model.
     """
-    list_display = ('name', 'category', 'location', 'get_duration_display', 'get_time_slots', 'base_price', 'min_pax', 'is_active')
+    list_display = ('name', 'category', 'location', 'get_duration_display', 'get_time_slots', 'base_price', 'min_pax', 'min_pax_rule', 'is_active')
     list_filter = ('category', 'is_active', 'location', 'duration_unit')
     search_fields = ('name', 'description', 'location')
-    list_editable = ('base_price', 'min_pax', 'is_active')
+    list_editable = ('base_price', 'min_pax', 'min_pax_rule', 'is_active')
     fieldsets = (
         ('Core Information', {
             'fields': ('name', 'category', 'description', 'image')
@@ -29,7 +29,7 @@ class TourAdmin(admin.ModelAdmin):
             'description': 'Specify the tour duration in hours or days.'
         }),
         ('Details & Pricing', {
-            'fields': ('location', 'base_price', 'min_pax', 'is_active')
+            'fields': ('location', 'base_price', 'min_pax', 'min_pax_rule', 'is_active')
         }),
     )
     

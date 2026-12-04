@@ -41,6 +41,7 @@ def _serialize_tour(tour: Tour, today: date, request: HttpRequest) -> dict:
         'duration_days': tour.duration_days,
         'duration_display': tour.get_duration_display_text(),
         'min_pax': tour.min_pax,
+        'min_pax_rule': tour.min_pax_rule,
         'image_url': image_url,
         'time_slots': [serialize_slot(slot) for slot in tour.active_time_slots()],
     }

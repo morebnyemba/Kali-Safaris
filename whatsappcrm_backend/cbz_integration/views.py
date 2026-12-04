@@ -593,7 +593,7 @@ def _resolve_or_create_booking(payload: Dict[str, Any], client_amount: Decimal) 
     tour = Tour.objects.filter(name__iexact=str(tour_name).strip(), is_active=True).first()
     if not tour:
         raise PricingError(f"Unknown or inactive tour: {tour_name}")
-    if adults < tour.min_pax:
+    if tour.refuses_party(adults):
         raise PricingError(
             f"{tour.name} needs at least {tour.min_pax} people per booking — you entered {adults}. "
             "Please add travelers or choose another cruise."
@@ -605,7 +605,8 @@ def _resolve_or_create_booking(payload: Dict[str, Any], client_amount: Decimal) 
     # not the future trip date) — so this matches whatever price the
     # customer actually saw on the booking screen.
     price_per_adult, _price_per_child = resolve_tour_price(tour, date.today())
-    full_price = (price_per_adult * adults).quantize(Decimal('0.01'))
+    # A cruise can price smaller groups as its minimum (e.g. 2 people pay for 4).
+    full_price = (price_per_adult * tour.charged_pax(adults)).quantize(Decimal('0.01'))
 
     # Pay in full, or (trips far enough ahead) a deposit now and the rest in instalments.
     from customer_data.payment_plan import (

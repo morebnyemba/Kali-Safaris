@@ -23,6 +23,10 @@ class Tour(models.Model):
         CITY = 'city', _('City Tour')
         CUSTOM = 'custom', _('Custom Package')
     
+    class MinPaxRule(models.TextChoices):
+        REFUSE = 'refuse', _('Refuse smaller groups')
+        CHARGE = 'charge', _('Smaller groups pay for the minimum')
+
     class DurationUnit(models.TextChoices):
         HOURS = 'hours', _('Hours')
         DAYS = 'days', _('Days')
@@ -65,8 +69,15 @@ class Tour(models.Model):
         _("Minimum people"),
         default=1,
         validators=[MinValueValidator(1)],
-        help_text=_("Smallest group that can book this cruise (minimum pax / heads). 1 = no minimum. "
-                    "Website and WhatsApp bookings for fewer people are refused."),
+        help_text=_("Minimum pax / heads for this cruise. 1 = no minimum."),
+    )
+    min_pax_rule = models.CharField(
+        _("Below the minimum"),
+        max_length=10,
+        choices=MinPaxRule.choices,
+        default=MinPaxRule.REFUSE,
+        help_text=_("What happens when a smaller group books: refuse the booking, or let them book and charge "
+                    "for the minimum number of people (e.g. 2 people pay for 4)."),
     )
     is_active = models.BooleanField(_("Is Active"), default=True, help_text=_("Is this tour currently available for booking?"))
 
@@ -76,6 +87,16 @@ class Tour(models.Model):
     def __str__(self):
         return self.name
     
+    def refuses_party(self, people: int) -> bool:
+        """True when this group is below the minimum and the cruise refuses smaller groups."""
+        return self.min_pax_rule == self.MinPaxRule.REFUSE and people < self.min_pax
+
+    def charged_pax(self, people: int) -> int:
+        """How many people the booking is priced for: the minimum, when smaller groups pay for it."""
+        if self.min_pax_rule == self.MinPaxRule.CHARGE:
+            return max(people, self.min_pax)
+        return people
+
     def get_duration_display_text(self):
         """Returns a human-readable duration string."""
         value = self.duration_value

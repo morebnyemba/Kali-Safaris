@@ -322,7 +322,9 @@ def price_booking_by_age(contact, context: dict, params: dict) -> dict:
     covers the cruise date (resolve_tour_price, else the base price) and,
     when that season sets a child price, charges it for travellers under 12.
     Sets num_adults / num_children from the travellers' ages, price_per_adult,
-    price_per_child, total_cost and price_is_seasonal.
+    price_per_child, total_cost and price_is_seasonal. A cruise that prices
+    smaller groups as its minimum (Tour.min_pax_rule 'charge') adds the
+    missing heads at the adult price (charged_pax, min_pax_topup).
 
     Runs only after validate_travelers_details passed, so the traveller list
     is complete and the party size does not change.
@@ -340,7 +342,9 @@ def price_booking_by_age(contact, context: dict, params: dict) -> dict:
     children = sum(1 for t in travelers if _is_child(t))
     adults = len(travelers) - children
     child_price = child_price if child_price is not None else adult_price
-    total = (adult_price * adults + child_price * children).quantize(Decimal('0.01'))
+    # A cruise can price smaller groups as its minimum: the missing heads are charged at the adult price.
+    topup = tour.charged_pax(len(travelers)) - len(travelers)
+    total = (adult_price * (adults + topup) + child_price * children).quantize(Decimal('0.01'))
     seasonal = tour.seasonal_prices.filter(start_date__lte=start, end_date__gte=start, is_active=True,
                                            price_per_adult__isnull=False).exists()
     return {
@@ -350,6 +354,8 @@ def price_booking_by_age(contact, context: dict, params: dict) -> dict:
         'price_per_child': str(child_price),
         'total_cost': str(total),
         'price_is_seasonal': seasonal,
+        'charged_pax': len(travelers) + topup,
+        'min_pax_topup': topup,
     }
 
 
@@ -527,6 +533,7 @@ def _tour_context(tour, today) -> dict:
         'tour_price_from': _tour_price_text(price),
         'tour_description': _shorten(tour.description, 300),
         'tour_min_pax': tour.min_pax,
+        'tour_min_pax_rule': tour.min_pax_rule,
     }
 
 
@@ -537,11 +544,14 @@ def _active_tours():
 
 
 def _tour_row(tour, today) -> dict:
+    from products_and_services.models import Tour
+
     tour_ctx = _tour_context(tour, today)
     title = _shorten(tour_ctx['tour_name'], 24)
     detail = [f"From {tour_ctx['tour_price_from']} pp", tour_ctx['tour_duration_display']]
     if tour.min_pax > 1:
-        detail.append(f"min {tour.min_pax} people")
+        detail.append(f"priced for min {tour.min_pax}" if tour.min_pax_rule == Tour.MinPaxRule.CHARGE
+                      else f"min {tour.min_pax} people")
     if title != tour_ctx['tour_name']:
         detail.insert(0, tour_ctx['tour_name'])  # the full name, since the title had to be cut
     elif tour.location:
