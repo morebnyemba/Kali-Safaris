@@ -27,6 +27,8 @@ interface BookingModalProps {
   timeSlots?: TimeSlot[];
   /** Tour id, used to look up seats left per slot for the chosen date. */
   tourId?: number;
+  /** Smallest group this cruise takes (minimum pax); the server refuses smaller bookings too. */
+  minPax?: number;
   /** "HH:MM" slot to preselect (e.g. a cruise page's "Book the premium sunrise cruise"). */
   initialDeparture?: string;
   initialPaymentMode?: PaymentMode;
@@ -226,6 +228,7 @@ export default function BookingModal({
   amountUsd,
   timeSlots,
   tourId,
+  minPax: minPaxProp,
   initialDeparture,
   initialPaymentMode,
   initialBookingReference,
@@ -259,7 +262,8 @@ export default function BookingModal({
       cancelled = true;
     };
   }, [tourId, selectedDate, hasTimeSlots]);
-  const [numberOfPeople, setNumberOfPeople] = useState('1');
+  const minPax = Math.max(Math.floor(Number(minPaxProp) || 1), 1);
+  const [numberOfPeople, setNumberOfPeople] = useState(String(minPax));
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('ecocash');
   const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>('full');
   const [ecocash, setEcocash] = useState<EcoCashPaymentState>({ msisdn: '' });
@@ -691,6 +695,9 @@ export default function BookingModal({
     const people = Number(numberOfPeople || '0');
     if (!Number.isFinite(people) || people < 1) {
       return 'Enter a valid number of travelers.';
+    }
+    if (people < minPax) {
+      return `${cruiseType} needs at least ${minPax} people per booking — please add travelers or choose another cruise.`;
     }
     if (!traveler.fullName.trim()) {
       return 'Enter traveler full name.';
@@ -1594,9 +1601,12 @@ export default function BookingModal({
                           id="people"
                           value={numberOfPeople}
                           onChange={(e) => setNumberOfPeople(e.target.value)}
-                          min="1"
+                          min={minPax}
                           className={inputBase}
                         />
+                        {minPax > 1 && (
+                          <p className="mt-1 text-xs text-gray-500">Minimum {minPax} people for this cruise.</p>
+                        )}
                       </div>
                     </div>
 

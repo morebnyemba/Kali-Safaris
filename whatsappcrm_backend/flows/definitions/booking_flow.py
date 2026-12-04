@@ -55,7 +55,7 @@ BOOKING_FLOW = {
                     "filters_template": {
                         "id": "{{ tour_id }}"
                     },
-                    "fields_to_return": ["duration_days", "name", "base_price"],
+                    "fields_to_return": ["duration_days", "name", "base_price", "min_pax"],
                     "limit": 1
                 }, {
                     "action_type": "set_context_variable", "variable_name": "departure_repick", "value_template": "False"
@@ -72,7 +72,9 @@ BOOKING_FLOW = {
             "type": "action",
             "config": {
                 "actions_to_run": [
-                    {"action_type": "set_context_variable", "variable_name": "tour_duration_days", "value_template": "{{ tour_details.0.duration_days }}"}
+                    {"action_type": "set_context_variable", "variable_name": "tour_duration_days", "value_template": "{{ tour_details.0.duration_days }}"},
+                    # Smallest group this cruise takes (Tour.min_pax), read from the tour itself.
+                    {"action_type": "set_context_variable", "variable_name": "tour_min_pax", "value_template": "{{ tour_details.0.min_pax or 1 }}"}
                 ]
             },
             "transitions": [{"to_step": "ask_number_of_travelers", "condition_config": {"type": "always_true"}}]
@@ -85,7 +87,7 @@ BOOKING_FLOW = {
             "config": {
                 "message_config": {
                     "message_type": "text",
-                    "text": {"body": "Great choice! 🛥️ *{{ tour_name }}*{% if tour_duration_display %} · {{ tour_duration_display }}{% endif %}{% if tour_price_from %} · from {{ tour_price_from }} per person{% endif %}{% if tour_description %}\n\n{{ tour_description }}{% endif %}\n\nHow many people are coming (including children)?\n\nReply with a number, e.g. *2*."}
+                    "text": {"body": "Great choice! 🛥️ *{{ tour_name }}*{% if tour_duration_display %} · {{ tour_duration_display }}{% endif %}{% if tour_price_from %} · from {{ tour_price_from }} per person{% endif %}{% if tour_description %}\n\n{{ tour_description }}{% endif %}\n\nHow many people are coming (including children)?{% if (tour_min_pax|default(1)|int) > 1 %} This cruise takes groups of *{{ tour_min_pax|int }} or more*.{% endif %}\n\nReply with a number, e.g. *{{ [tour_min_pax|default(1)|int, 2]|max }}*."}
                 },
                 "reply_config": {"expected_type": "number", "save_to_variable": "num_people", "validation_regex": "^[1-9][0-9]*$"},
                 "fallback_config": {"re_prompt_message_text": "Please reply with the number of people, e.g. *2*."}
@@ -103,7 +105,24 @@ BOOKING_FLOW = {
                     {"action_type": "set_context_variable", "variable_name": "num_children", "value_template": 0}
                 ]
             },
-            "transitions": [{"to_step": "query_date_picker_whatsapp_flow", "condition_config": {"type": "always_true"}}]
+            "transitions": [
+                {"to_step": "ask_party_below_minimum", "priority": 1, "condition_config": {"type": "variable_less_than", "variable_name": "num_people", "value_template": "{{ tour_min_pax|default(1) }}"}},
+                {"to_step": "query_date_picker_whatsapp_flow", "priority": 2, "condition_config": {"type": "always_true"}}
+            ]
+        },
+        {
+            # The cruise has a minimum group size (Tour.min_pax): ask again.
+            "name": "ask_party_below_minimum",
+            "type": "question",
+            "config": {
+                "message_config": {
+                    "message_type": "text",
+                    "text": {"body": "Sorry, the *{{ tour_name }}* needs at least *{{ tour_min_pax|int }} people* per booking.\n\nHow many people are coming? Or type *menu* to choose another cruise."}
+                },
+                "reply_config": {"expected_type": "number", "save_to_variable": "num_people", "validation_regex": "^[1-9][0-9]*$"},
+                "fallback_config": {"re_prompt_message_text": "Please reply with the number of people, e.g. *{{ tour_min_pax|int }}*."}
+            },
+            "transitions": [{"to_step": "set_party_size", "condition_config": {"type": "always_true"}}]
         },
         # Step 3: Query the WhatsApp Flow from database
         {

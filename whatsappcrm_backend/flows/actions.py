@@ -526,6 +526,7 @@ def _tour_context(tour, today) -> dict:
         'tour_duration_display': tour.get_duration_display_text(),
         'tour_price_from': _tour_price_text(price),
         'tour_description': _shorten(tour.description, 300),
+        'tour_min_pax': tour.min_pax,
     }
 
 
@@ -539,6 +540,8 @@ def _tour_row(tour, today) -> dict:
     tour_ctx = _tour_context(tour, today)
     title = _shorten(tour_ctx['tour_name'], 24)
     detail = [f"From {tour_ctx['tour_price_from']} pp", tour_ctx['tour_duration_display']]
+    if tour.min_pax > 1:
+        detail.append(f"min {tour.min_pax} people")
     if title != tour_ctx['tour_name']:
         detail.insert(0, tour_ctx['tour_name'])  # the full name, since the title had to be cut
     elif tour.location:

@@ -593,6 +593,11 @@ def _resolve_or_create_booking(payload: Dict[str, Any], client_amount: Decimal) 
     tour = Tour.objects.filter(name__iexact=str(tour_name).strip(), is_active=True).first()
     if not tour:
         raise PricingError(f"Unknown or inactive tour: {tour_name}")
+    if adults < tour.min_pax:
+        raise PricingError(
+            f"{tour.name} needs at least {tour.min_pax} people per booking — you entered {adults}. "
+            "Please add travelers or choose another cruise."
+        )
 
     slot = _validate_departure(tour, start_date, details.get('selected_time') or payload.get('selected_time'))
 

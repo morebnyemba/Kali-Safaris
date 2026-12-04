@@ -7,7 +7,7 @@ import FooterSection from "@/components/FooterSection";
 import BookingModal from "@/components/BookingModal";
 import { fetchTours, tourPriceUsd, type Tour } from "@/lib/tours";
 import { whatsappLink } from "@/lib/site";
-import { FaWhatsapp, FaPhone, FaEnvelope, FaSun, FaMoon, FaShip, FaMapMarkerAlt } from "react-icons/fa";
+import { FaWhatsapp, FaPhone, FaEnvelope, FaSun, FaMoon, FaShip, FaMapMarkerAlt, FaUsers } from "react-icons/fa";
 import { BsSunriseFill, BsSunsetFill } from "react-icons/bs";
 import { MdCelebration } from "react-icons/md";
 import type { IconType } from "react-icons";
@@ -281,6 +281,11 @@ function BookingPageContent() {
                               <FaMapMarkerAlt size={11} /> {tour.location}
                             </span>
                           )}
+                          {(tour.min_pax ?? 1) > 1 && (
+                            <span className="inline-flex items-center gap-1 text-gray-500 font-normal">
+                              <FaUsers size={11} /> Min. {tour.min_pax} people
+                            </span>
+                          )}
                         </p>
                         <p className="text-gray-600 text-sm leading-relaxed mb-4 line-clamp-3">{tour.description}</p>
                         <button
@@ -366,13 +371,14 @@ function BookingPageContent() {
             <BookingUnavailable onRetry={() => setReloadKey((k) => k + 1)} />
           ) : (
           <BookingModal
-            key={`${selectedCruise}-${selectedAmountUsd}-${queryBookingReference}-${queryPaymentMode}`}
+            key={`${selectedCruise}-${selectedAmountUsd}-${tours.length}-${queryBookingReference}-${queryPaymentMode}`}
             isOpen={true}
             onClose={handleBackToSelect}
             cruiseType={selectedCruise}
             amountUsd={selectedAmountUsd}
             tourId={tours.find((t) => t.name.toLowerCase() === selectedCruise.toLowerCase())?.id}
             timeSlots={tours.find((t) => t.name.toLowerCase() === selectedCruise.toLowerCase())?.time_slots}
+            minPax={tours.find((t) => t.name.toLowerCase() === selectedCruise.toLowerCase())?.min_pax}
             initialPaymentMode={queryPaymentMode === 'card' || queryPaymentMode === 'ecocash' || queryPaymentMode === 'omari' ? queryPaymentMode : undefined}
             initialBookingReference={queryBookingReference || undefined}
             // Only an existing booking's URL amount is trustworthy (the backend

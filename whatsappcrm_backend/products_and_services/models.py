@@ -1,6 +1,7 @@
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.urls import reverse
 
 class Tour(models.Model):
@@ -60,6 +61,13 @@ class Tour(models.Model):
     
     location = models.CharField(_("Location / Region"), max_length=255, blank=True)
     image = models.ImageField(_("Tour Image"), upload_to='tours/', blank=True, null=True, help_text=_("A representative image for the tour."))
+    min_pax = models.PositiveIntegerField(
+        _("Minimum people"),
+        default=1,
+        validators=[MinValueValidator(1)],
+        help_text=_("Smallest group that can book this cruise (minimum pax / heads). 1 = no minimum. "
+                    "Website and WhatsApp bookings for fewer people are refused."),
+    )
     is_active = models.BooleanField(_("Is Active"), default=True, help_text=_("Is this tour currently available for booking?"))
 
     created_at = models.DateTimeField(auto_now_add=True)

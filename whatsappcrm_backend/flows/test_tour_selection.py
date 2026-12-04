@@ -139,8 +139,9 @@ class BookingPartySizeTests(TestCase):
         self.assertEqual(ask['transitions'][0]['to_step'], 'set_party_size')
         _, context = _run(BOOKING_FLOW, 'set_party_size', self.contact, {'num_people': '3'})
         self.assertEqual((int(context['num_adults']), int(context['num_children'])), (3, 0))
-        self.assertEqual(_step(BOOKING_FLOW, 'set_party_size')['transitions'][0]['to_step'],
-                         'query_date_picker_whatsapp_flow')
+        # Below the cruise's minimum group size it asks again; otherwise on to the date.
+        self.assertEqual([t['to_step'] for t in _step(BOOKING_FLOW, 'set_party_size')['transitions']],
+                         ['ask_party_below_minimum', 'query_date_picker_whatsapp_flow'])
 
     def test_picked_date_skips_the_confirmation(self):
         self.assertEqual(_step(BOOKING_FLOW, 'process_date_selection')['transitions'][0]['to_step'],
