@@ -245,6 +245,35 @@ export default function BookingModal({
   const [selectedTime, setSelectedTime] = useState(initialDeparture ?? '');
   const [slotAvailability, setSlotAvailability] = useState<{ key: string; seatsLeft: Record<string, number | null> } | null>(null);
   const hasTimeSlots = Boolean(timeSlots?.length);
+  // Per-person prices for the chosen date, exactly as checkout charges them:
+  // the seasonal price covering that date and its child price for under-12s.
+  const [datePrices, setDatePrices] = useState<{ key: string; adult: number; child: number; seasonal: boolean; childUnderAge: number } | null>(null);
+  const [datePricesFailedKey, setDatePricesFailedKey] = useState('');
+
+  useEffect(() => {
+    if (!tourId || !selectedDate || initialBookingReference) return;
+    let cancelled = false;
+    const key = `${tourId}|${selectedDate}`;
+    fetch(`${API_BASE}/crm-api/tours/${tourId}/price/?date=${encodeURIComponent(selectedDate)}`, { cache: 'no-store' })
+      .then((response) => response.json())
+      .then((data: { success?: boolean; price_per_adult?: string; price_per_child?: string; seasonal?: boolean; child_under_age?: number }) => {
+        if (cancelled) return;
+        const adult = Number(data.price_per_adult);
+        const child = Number(data.price_per_child);
+        if (!data.success || !Number.isFinite(adult) || !Number.isFinite(child)) {
+          setDatePricesFailedKey(key);
+          return;
+        }
+        setDatePrices({ key, adult, child, seasonal: Boolean(data.seasonal), childUnderAge: data.child_under_age ?? 12 });
+      })
+      .catch(() => {
+        // Fall back to the listed price; checkout re-prices on the server and says if it differs.
+        if (!cancelled) setDatePricesFailedKey(key);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tourId, selectedDate, initialBookingReference]);
 
   useEffect(() => {
     if (!tourId || !selectedDate || !hasTimeSlots) return;
@@ -652,9 +681,24 @@ export default function BookingModal({
     });
   }, [hasExistingBooking, isOpen, numberOfPeople]);
 
-  // Smaller groups on a "charge the minimum" cruise pay for minPax people.
-  const pricedPeople = Math.max(Number(numberOfPeople || '1') || 1, chargesMinimum ? minPax : 1);
-  const totalAmount = fixedAmountUsd ?? (pricedPeople * amountUsd);
+  // Priced like checkout (and WhatsApp): the chosen date's per-person prices,
+  // the child price for travelers under 12 (by age, else the type picked), and
+  // smaller groups on a "charge the minimum" cruise topped up at the adult price.
+  const priceKey = `${tourId ?? ''}|${selectedDate}`;
+  const pricesForDate = datePrices?.key === priceKey ? datePrices : null;
+  const datePricesPending = Boolean(tourId && selectedDate && !pricesForDate && datePricesFailedKey !== priceKey);
+  const peopleCount = Math.max(Number(numberOfPeople || '1') || 1, 1);
+  const childUnderAge = pricesForDate?.childUnderAge ?? 12;
+  const childCount = travelers.slice(0, peopleCount).filter((item) => {
+    const age = item.age.trim();
+    return /^\d+$/.test(age) ? Number(age) < childUnderAge : item.travelerType === 'child';
+  }).length;
+  const adultPrice = pricesForDate?.adult ?? amountUsd;
+  const childPrice = pricesForDate?.child ?? amountUsd;
+  const topupCount = chargesMinimum ? Math.max(minPax - peopleCount, 0) : 0;
+  const hasChildPrice = childCount > 0 && childPrice !== adultPrice;
+  const totalAmount = fixedAmountUsd
+    ?? Math.round(((peopleCount - childCount + topupCount) * adultPrice + childCount * childPrice) * 100) / 100;
 
   // Departures that have already left today can't be booked (the server
   // enforces the same rule in Victoria Falls time).
@@ -666,6 +710,21 @@ export default function BookingModal({
   const canPayInInstalments = !initialBookingReference && instalmentsAllowed(selectedDate, vfNow.date);
   const effectivePlan: PaymentPlan = canPayInInstalments ? paymentPlan : 'full';
   const chargeAmount = effectivePlan === 'deposit' ? depositAmount(totalAmount) : totalAmount;
+  const priceBreakdown = (
+    <div className="-mt-2 space-y-0.5 text-sm text-gray-600">
+      <p className="tabular-nums">
+        {hasChildPrice
+          ? `${peopleCount - childCount} adult${peopleCount - childCount === 1 ? '' : 's'} × $${adultPrice.toFixed(2)} · ${childCount} child${childCount === 1 ? '' : 'ren'} (under ${childUnderAge}) × $${childPrice.toFixed(2)}`
+          : `${peopleCount} × $${adultPrice.toFixed(2)} per person`}
+      </p>
+      {topupCount > 0 && (
+        <p>Minimum charge: priced for at least {minPax} people (+{topupCount} × ${adultPrice.toFixed(2)}).</p>
+      )}
+      {pricesForDate?.seasonal && <p className="text-[#E8600A]">Seasonal price for {selectedDate}.</p>}
+      {datePricesPending && <p className="text-gray-400">Checking the price for your date…</p>}
+      {!selectedDate && <p className="text-gray-400">Pick a date to see its price.</p>}
+    </div>
+  );
   const party = Math.max(Number(numberOfPeople || '1') || 1, 1);
   // Seats left for the chosen date (fetched below); the server enforces the same limit at payment.
   const availabilityKey = `${tourId ?? ''}|${selectedDate}`;
@@ -701,6 +760,9 @@ export default function BookingModal({
     const people = Number(numberOfPeople || '0');
     if (!Number.isFinite(people) || people < 1) {
       return 'Enter a valid number of travelers.';
+    }
+    if (datePricesPending) {
+      return 'Getting the price for your date — please try again in a moment.';
     }
     if (!chargesMinimum && people < minPax) {
       return `${cruiseType} needs at least ${minPax} people per booking — please add travelers or choose another cruise.`;
@@ -1894,11 +1956,7 @@ export default function BookingModal({
                   <span className="text-xl font-black tabular-nums text-gray-900">USD {(checkoutStep === 'payment' ? chargeAmount : totalAmount).toFixed(2)}</span>
                 </div>
 
-                {!hasExistingBooking && chargesMinimum && Number(numberOfPeople || '1') < minPax && (
-                  <p className="-mt-2 text-sm text-gray-600">
-                    Includes the minimum charge: this cruise is priced for at least {minPax} people.
-                  </p>
-                )}
+                {!hasExistingBooking && priceBreakdown}
 
                 {checkoutStep === 'details' && canPayInInstalments && (
                   <p className="-mt-2 text-sm text-emerald-700">
@@ -2366,6 +2424,7 @@ export default function BookingModal({
                         <span className="font-bold tabular-nums text-gray-900">${chargeAmount.toFixed(2)}</span>
                       </div>
                     )}
+                    {!hasExistingBooking && <div className="mt-2">{priceBreakdown}</div>}
                     <p className="mt-1 text-xs text-gray-400">USD, excludes applicable park fees</p>
                   </div>
 

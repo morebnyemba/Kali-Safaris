@@ -245,6 +245,20 @@ class SeasonalTourPrice(models.Model):
         verbose_name_plural = _("Seasonal Tour Prices")
 
 
+def seasonal_price_for(tour: Tour, on_date):
+    """The active SeasonalTourPrice (with an adult price) covering `on_date`, latest-starting first, or None."""
+    return (
+        tour.seasonal_prices.filter(
+            start_date__lte=on_date,
+            end_date__gte=on_date,
+            is_active=True,
+            price_per_adult__isnull=False,
+        )
+        .order_by('-start_date')
+        .first()
+    )
+
+
 def resolve_tour_price(tour: Tour, on_date):
     """
     Single source of truth for what a tour costs on a given date: the active
@@ -255,16 +269,8 @@ def resolve_tour_price(tour: Tour, on_date):
 
     Returns (price_per_adult, price_per_child_or_none).
     """
-    seasonal = (
-        tour.seasonal_prices.filter(
-            start_date__lte=on_date,
-            end_date__gte=on_date,
-            is_active=True,
-        )
-        .order_by('-start_date')
-        .first()
-    )
-    if seasonal and seasonal.price_per_adult is not None:
+    seasonal = seasonal_price_for(tour, on_date)
+    if seasonal is not None:
         return seasonal.price_per_adult, seasonal.price_per_child
     return tour.base_price, None
 

@@ -143,3 +143,37 @@ def tour_availability_view(request: HttpRequest, tour_id: int) -> JsonResponse:
     if on_date is None:
         return JsonResponse({'success': False, 'message': 'Pass ?date=YYYY-MM-DD.'}, status=400)
     return JsonResponse({'success': True, 'date': on_date.isoformat(), 'slots': availability(tour, on_date)})
+
+
+@require_http_methods(["GET"])
+def tour_price_view(request: HttpRequest, tour_id: int) -> JsonResponse:
+    """
+    GET /crm-api/tours/<id>/price/?date=YYYY-MM-DD
+
+    Per-person prices for one cruise date, as checkout will charge them
+    (products_and_services.pricing): the seasonal price covering that date,
+    its child price for under-12s, and the cruise's minimum rule.
+    """
+    from django.utils.dateparse import parse_date
+    from .pricing import CHILD_UNDER_AGE, prices_on
+
+    tour = Tour.objects.filter(pk=tour_id, is_active=True).first()
+    if tour is None:
+        return JsonResponse({'success': False, 'message': 'Tour not found.'}, status=404)
+    try:
+        on_date = parse_date(request.GET.get('date') or '')
+    except ValueError:
+        on_date = None
+    if on_date is None:
+        return JsonResponse({'success': False, 'message': 'Pass ?date=YYYY-MM-DD.'}, status=400)
+    prices = prices_on(tour, on_date)
+    return JsonResponse({
+        'success': True,
+        'date': on_date.isoformat(),
+        'price_per_adult': str(prices.adult),
+        'price_per_child': str(prices.child),
+        'seasonal': prices.seasonal,
+        'child_under_age': CHILD_UNDER_AGE,
+        'min_pax': tour.min_pax,
+        'min_pax_rule': tour.min_pax_rule,
+    })
