@@ -303,6 +303,56 @@ def validate_travelers_details(contact, context: dict, params: dict) -> dict:
     return context
 
 
+CHILD_UNDER_AGE = 12  # "children (under 12)", as the booking flow has always defined them
+
+
+def _is_child(traveler) -> bool:
+    if not isinstance(traveler, dict):
+        return False
+    age = str(traveler.get('age') or '').strip()
+    if age.isdigit():
+        return int(age) < CHILD_UNDER_AGE
+    return str(traveler.get('type') or '').lower() == 'child'
+
+
+@register_flow_action('price_booking_by_age')
+def price_booking_by_age(contact, context: dict, params: dict) -> dict:
+    """
+    Final price once every traveller is known. Uses the seasonal price that
+    covers the cruise date (resolve_tour_price, else the base price) and,
+    when that season sets a child price, charges it for travellers under 12.
+    Sets num_adults / num_children from the travellers' ages, price_per_adult,
+    price_per_child, total_cost and price_is_seasonal.
+
+    Runs only after validate_travelers_details passed, so the traveller list
+    is complete and the party size does not change.
+    """
+    from products_and_services.models import Tour, resolve_tour_price
+    from .services import parse_date_filter
+
+    travelers = context.get(params.get('travelers_context_var', 'travelers_details'))
+    tour = Tour.objects.filter(pk=params.get('tour_id')).first()
+    start = parse_date_filter(str(params.get('start_date') or '').strip())
+    if context.get('travelers_valid') != 'yes' or not isinstance(travelers, list) or not travelers or not tour or not start:
+        return {}
+
+    adult_price, child_price = resolve_tour_price(tour, start)
+    children = sum(1 for t in travelers if _is_child(t))
+    adults = len(travelers) - children
+    child_price = child_price if child_price is not None else adult_price
+    total = (adult_price * adults + child_price * children).quantize(Decimal('0.01'))
+    seasonal = tour.seasonal_prices.filter(start_date__lte=start, end_date__gte=start, is_active=True,
+                                           price_per_adult__isnull=False).exists()
+    return {
+        'num_adults': adults,
+        'num_children': children,
+        'price_per_adult': str(adult_price),
+        'price_per_child': str(child_price),
+        'total_cost': str(total),
+        'price_is_seasonal': seasonal,
+    }
+
+
 @register_flow_action('validate_current_traveler')
 def validate_current_traveler(contact, context: dict, params: dict) -> dict:
     """

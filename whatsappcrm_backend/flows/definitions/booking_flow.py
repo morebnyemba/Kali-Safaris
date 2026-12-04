@@ -794,7 +794,10 @@ BOOKING_FLOW = {
             "type": "action",
             "config": {
                 "actions_to_run": [
-                    {"action_type": "validate_travelers_details", "params_template": {"travelers_context_var": "travelers_details"}}
+                    {"action_type": "validate_travelers_details", "params_template": {"travelers_context_var": "travelers_details"}},
+                    # Final price from the cruise date's seasonal price, with its child price
+                    # for travellers under 12 (only once the traveller list is valid).
+                    {"action_type": "price_booking_by_age", "params_template": {"tour_id": "{{ tour_id }}", "start_date": "{{ start_date }}", "travelers_context_var": "travelers_details"}}
                 ]
             },
             "transitions": [
@@ -871,7 +874,7 @@ BOOKING_FLOW = {
                     "interactive": {
                         "type": "button",
                         "body": {
-                            "text": "Please review your booking details:\n\n*Tour:* {{ tour_name }}\n*Date:* {{ start_date }}{% if (tour_duration_days|int) > 1 %} to {{ end_date }}{% endif %}\n{% if departure_display %}*Departure:* {{ departure_display }}\n{% endif %}*People:* {{ (num_adults|int) + (num_children|int) }} × ${{ '%.2f'|format((price_per_adult or tour_details.0.base_price)|float) }} per person\n\n*Travelers:*\n{% set valid_travelers = travelers_details | selectattr('name', 'defined') | selectattr('name') | list %}{% for t in valid_travelers[:10] %}\n- {{ t.name }} (Age: {{ t.age }}){% endfor %}{% if valid_travelers|length > 10 %}\n... and {{ valid_travelers|length - 10 }} more traveler(s){% endif %}\n\n*Email:* {{ inquiry_email }}\n*Total Cost:* *${{ '%.2f'|format(total_cost|float) }}*\n\nIs everything correct?"
+                            "text": "Please review your booking details:\n\n*Tour:* {{ tour_name }}\n*Date:* {{ start_date }}{% if (tour_duration_days|int) > 1 %} to {{ end_date }}{% endif %}\n{% if departure_display %}*Departure:* {{ departure_display }}\n{% endif %}{% set adult_pp = (price_per_adult or tour_details.0.base_price)|float %}{% set child_pp = (price_per_child or price_per_adult or tour_details.0.base_price)|float %}{% if (num_children|int) > 0 and child_pp != adult_pp %}*Adults:* {{ num_adults|int }} × ${{ '%.2f'|format(adult_pp) }}\n*Children (under 12):* {{ num_children|int }} × ${{ '%.2f'|format(child_pp) }}\n{% else %}*People:* {{ (num_adults|int) + (num_children|int) }} × ${{ '%.2f'|format(adult_pp) }} per person\n{% endif %}{% if price_is_seasonal %}_Seasonal price for {{ start_date }}._\n{% endif %}\n*Travelers:*\n{% set valid_travelers = travelers_details | selectattr('name', 'defined') | selectattr('name') | list %}{% for t in valid_travelers[:10] %}\n- {{ t.name }} (Age: {{ t.age }}){% endfor %}{% if valid_travelers|length > 10 %}\n... and {{ valid_travelers|length - 10 }} more traveler(s){% endif %}\n\n*Email:* {{ inquiry_email }}\n*Total Cost:* *${{ '%.2f'|format(total_cost|float) }}*\n\nIs everything correct?"
                         },
                         "action": {
                             "buttons": [

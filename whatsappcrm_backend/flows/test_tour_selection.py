@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from conversations.models import Contact
-from flows.actions import load_tour_options, select_tour_option
+from flows.actions import load_tour_options, price_booking_by_age, select_tour_option
 from flows.definitions.booking_flow import BOOKING_FLOW
 from flows.definitions.main_menu_flow import MAIN_MENU_FLOW
 from flows.definitions.view_available_tours_flow import VIEW_AVAILABLE_TOURS_FLOW
@@ -96,12 +96,12 @@ class SeededCatalogueTests(TestCase):
     def setUp(self):
         self.contact = Contact.objects.create(whatsapp_id='263770000075', name='Page Test')
         Tour.objects.filter(name__startswith='Premium River Cruise').update(is_active=True)
-        for n in range(6):
+        for n in range(12):  # well past the 10 rows one WhatsApp list can hold
             Tour.objects.create(name=f'Extra Cruise {n}', base_price=Decimal('20.00'), is_active=True)
 
     def test_pages_cover_every_cruise_within_whatsapp_limits(self):
         active = Tour.objects.filter(is_active=True).count()
-        self.assertGreater(active, 8)
+        self.assertGreater(active, 10)
         first = load_tour_options(self.contact, {}, {'page': 0})
         pages = first['tour_pages']
         seen = []
@@ -114,6 +114,8 @@ class SeededCatalogueTests(TestCase):
                 self.assertLessEqual(len(row['title']), 24, row)
                 self.assertLessEqual(len(row['description']), 72, row)
             seen += [r['id'] for r in rows]
+            if page < pages - 1:
+                self.assertEqual(extra[0]['title'], '➡️ More cruises')
         self.assertEqual(len(seen), active)
         self.assertEqual(len(set(seen)), active)
         # Paging past the end wraps round to the first page.
@@ -179,3 +181,64 @@ class BookingPartySizeTests(TestCase):
         self.assertIn('*Date:* 2026-12-25\n', summary)
         self.assertIn('*People:* 3 × $55.00 per person', summary)
         self.assertIn('$165.00', summary)
+
+
+class SeasonalPricingTests(TestCase):
+    """The final price is the seasonal price covering the cruise date, with its child price for under-12s."""
+
+    def setUp(self):
+        self.contact = Contact.objects.create(whatsapp_id='263770000074', name='Season Test')
+        self.tour = Tour.objects.create(name='Season Cruise', base_price=Decimal('40.00'), is_active=True)
+        self.cruise_day = timezone.localdate() + timedelta(days=30)
+        SeasonalTourPrice.objects.create(tour=self.tour, start_date=self.cruise_day - timedelta(days=2),
+                                         end_date=self.cruise_day + timedelta(days=2),
+                                         price_per_adult=Decimal('60.00'), price_per_child=Decimal('25.00'))
+
+    def _price(self, ages, day=None, valid='yes'):
+        context = {'travelers_valid': valid,
+                   'travelers_details': [{'name': f'T{i}', 'age': a} for i, a in enumerate(ages)]}
+        context.update(price_booking_by_age(self.contact, context, {
+            'tour_id': self.tour.pk, 'start_date': (day or self.cruise_day).isoformat()}))
+        return context
+
+    def test_season_of_the_cruise_date_with_child_price(self):
+        ctx = self._price(['35', '33', '7'])
+        self.assertEqual((ctx['num_adults'], ctx['num_children']), (2, 1))
+        self.assertEqual(Decimal(ctx['total_cost']), Decimal('145.00'))  # 2 × 60 + 1 × 25
+        self.assertTrue(ctx['price_is_seasonal'])
+
+    def test_outside_the_season_uses_base_price(self):
+        ctx = self._price(['35', '7'], day=self.cruise_day + timedelta(days=10))
+        self.assertEqual(Decimal(ctx['total_cost']), Decimal('80.00'))
+        self.assertFalse(ctx['price_is_seasonal'])
+
+    def test_season_without_child_price_charges_adult_price(self):
+        SeasonalTourPrice.objects.update(price_per_child=None)
+        self.assertEqual(Decimal(self._price(['35', '7'])['total_cost']), Decimal('120.00'))
+
+    def test_not_priced_until_travelers_are_valid(self):
+        ctx = self._price(['35'], valid='no')
+        self.assertNotIn('total_cost', ctx)
+
+    def test_runs_in_the_booking_gate_and_summary_shows_it(self):
+        gate = _step(BOOKING_FLOW, 'validate_travelers_before_booking')['config']['actions_to_run']
+        self.assertEqual([a['action_type'] for a in gate], ['validate_travelers_details', 'price_booking_by_age'])
+
+        ctx = {'tour_id': self.tour.pk, 'tour_name': 'Season Cruise', 'start_date': self.cruise_day.isoformat(),
+               'end_date': self.cruise_day.isoformat(), 'tour_duration_days': 1, 'num_adults': 3, 'num_children': 0,
+               'travelers_details': [{'name': 'Ann', 'age': '35', 'nationality': 'Zimbabwean', 'gender': 'Female',
+                                      'id_number': 'ID1', 'type': 'adult'},
+                                     {'name': 'Ben', 'age': '36', 'nationality': 'Zimbabwean', 'gender': 'Male',
+                                      'id_number': 'ID2', 'type': 'adult'},
+                                     {'name': 'Cara', 'age': '6', 'nationality': 'Zimbabwean', 'gender': 'Female',
+                                      'id_number': '', 'type': 'child'}],
+               'inquiry_email': 'ann@example.com'}
+        _, ctx = _run(BOOKING_FLOW, 'validate_travelers_before_booking', self.contact, ctx)
+        self.assertEqual(ctx['travelers_valid'], 'yes', ctx.get('travelers_validation_error'))
+        actions, _ = _run(BOOKING_FLOW, 'show_booking_summary', self.contact, ctx)
+        data = next(a for a in actions if a.get('type') == 'send_whatsapp_message')['data']
+        summary = data['body']['text']
+        self.assertIn('*Adults:* 2 × $60.00', summary)
+        self.assertIn('*Children (under 12):* 1 × $25.00', summary)
+        self.assertIn('_Seasonal price for', summary)
+        self.assertIn('$145.00', summary)

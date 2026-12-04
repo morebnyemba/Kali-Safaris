@@ -31,7 +31,7 @@ VIEW_AVAILABLE_TOURS_FLOW = {
                     "interactive": {
                         "type": "list",
                         "header": {"type": "text", "text": "Choose your cruise"},
-                        "body": {"text": "Which cruise would you like to book? 🛥️\n\nPrices are per person. Next you'll pick your date, how many people are coming and your departure time."},
+                        "body": {"text": "Which cruise would you like to book? 🛥️\n\nPrices are per person today. Next you'll pick your date, how many people are coming and your departure time; any seasonal price for your date is shown before you pay."},
                         "footer": {"text": "Step 1 of 3 · Choose cruise"},
                         "action": {
                             "button": "See cruises",
